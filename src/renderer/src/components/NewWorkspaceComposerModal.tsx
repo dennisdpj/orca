@@ -30,6 +30,7 @@ import type { TaskSourceContext } from '../../../shared/task-source-context'
 import { translate } from '@/i18n/i18n'
 import { getWorkspaceComposerInitialFocusTarget } from '@/lib/workspace-composer-initial-focus'
 import { getFolderWorkspacePrimaryActionLabel } from '@/components/sidebar/folder-workspace-composer-helpers'
+import { getRendererAppPlatform } from '@/lib/renderer-app-platform'
 
 // Why: match App-level AddRepoDialog loading — the add flow is off the hot
 // path for the composer, so keep its clone/SSH machinery out of the entry render.
@@ -184,14 +185,49 @@ function QuickTabBody({
     setQuickAgentOverride(resolvedQuickAgentSelection.quickAgentOverride)
   }
   const quickAgent = resolvedQuickAgentSelection.quickAgent
+  const selectedProjectOption = cardProps.projectOptions.find(
+    (option) => option.id === cardProps.selectedProjectId
+  )
+  const isFolderWorkspaceTarget = selectedProjectOption?.kind === 'project-group'
+  const claudeAccounts = useMemo(
+    () =>
+      (settings?.claudeManagedAccounts ?? []).filter(
+        (account) =>
+          account.authMethod === 'setup-token' && (account.managedAuthRuntime ?? 'host') === 'host'
+      ),
+    [settings?.claudeManagedAccounts]
+  )
+  const activeClaudeAccountId =
+    settings?.activeClaudeManagedAccountIdsByRuntime?.host ??
+    settings?.activeClaudeManagedAccountId ??
+    null
+  const defaultClaudeAccountId = claudeAccounts.some(
+    (account) => account.id === activeClaudeAccountId
+  )
+    ? activeClaudeAccountId
+    : null
+  const [quickClaudeAccountOverride, setQuickClaudeAccountOverride] = useState<
+    string | null | undefined
+  >(undefined)
+  const selectedClaudeAccountId =
+    quickClaudeAccountOverride === undefined ? defaultClaudeAccountId : quickClaudeAccountOverride
+  const canSelectClaudeAccount =
+    getRendererAppPlatform() === 'darwin' &&
+    !isFolderWorkspaceTarget &&
+    !settings?.activeRuntimeEnvironmentId?.trim() &&
+    cardProps.selectedRepoConnectionId === null &&
+    !cardProps.selectedEphemeralVmRecipeId
 
   const handleQuickAgentChange = useCallback((agent: TuiAgent | null) => {
     setQuickAgentOverride(agent)
   }, [])
 
   const handleCreate = useCallback(async (): Promise<void> => {
-    await submitQuick(quickAgent)
-  }, [quickAgent, submitQuick])
+    await submitQuick(
+      quickAgent,
+      quickAgent === 'claude' && canSelectClaudeAccount ? selectedClaudeAccountId : undefined
+    )
+  }, [canSelectClaudeAccount, quickAgent, selectedClaudeAccountId, submitQuick])
   // Why: Add Project layers over the composer as a nested dialog instead of
   // replacing it in the activeModal slot — closing the composer mid-flow (and
   // losing the typed name/prompt) was the old, abrupt behavior. Once opened it
@@ -230,10 +266,6 @@ function QuickTabBody({
     }),
     [addProjectOpen, handleAddProjectCloseAutoFocus, handleProjectAdded]
   )
-  const selectedProjectOption = cardProps.projectOptions.find(
-    (option) => option.id === cardProps.selectedProjectId
-  )
-  const isFolderWorkspaceTarget = selectedProjectOption?.kind === 'project-group'
   const primaryActionLabel = isFolderWorkspaceTarget
     ? getFolderWorkspacePrimaryActionLabel()
     : cardProps.selectedRepoIsGit
@@ -328,6 +360,9 @@ function QuickTabBody({
         nameInputRef={nameInputRef}
         quickAgent={quickAgent}
         onQuickAgentChange={handleQuickAgentChange}
+        claudeAccounts={canSelectClaudeAccount ? claudeAccounts : undefined}
+        selectedClaudeAccountId={selectedClaudeAccountId}
+        onClaudeAccountChange={canSelectClaudeAccount ? setQuickClaudeAccountOverride : undefined}
         {...cardProps}
         primaryActionLabel={primaryActionLabel}
         onOpenAgentSettings={() => setAgentSettingsOpen(true)}

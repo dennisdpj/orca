@@ -381,6 +381,28 @@ describe('NewWorkspaceComposerCard folder task source mode', () => {
     )
   })
 
+  it('shows the pinned setup-token account for Claude worktree launches', () => {
+    current = renderCard({
+      quickAgent: 'claude',
+      claudeAccounts: [
+        {
+          id: 'claude-work',
+          email: 'work@example.com',
+          authMethod: 'setup-token',
+          label: 'Work',
+          createdAt: 1,
+          updatedAt: 1,
+          lastAuthenticatedAt: 1
+        }
+      ],
+      selectedClaudeAccountId: 'claude-work',
+      onClaudeAccountChange: () => {}
+    })
+
+    expect(current.container.textContent).toContain('Claude account')
+    expect(current.container.textContent).toContain('Work')
+  })
+
   it('emits the toggled value from the reuse checkbox in both directions', () => {
     const clickReuseCheckbox = (): void => {
       const reuseLabel = [...(current?.container.querySelectorAll('label') ?? [])].find((label) =>

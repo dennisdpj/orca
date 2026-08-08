@@ -13,6 +13,13 @@ import {
   Settings2
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue
+} from '@/components/ui/select'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { SettingsSwitch } from '@/components/settings/SettingsFormControls'
 import type RepoCombobox from '@/components/repo/RepoCombobox'
@@ -38,6 +45,7 @@ import type {
   GitLabWorkItem,
   JiraIssue,
   LinearIssue,
+  ClaudeManagedAccountSummary,
   SetupAgentStartupPolicy,
   OrcaHooks,
   SparsePreset,
@@ -83,6 +91,9 @@ type NewWorkspaceComposerCardProps = {
   nameInputRef?: React.RefObject<HTMLInputElement | null>
   quickAgent: TuiAgent | null
   onQuickAgentChange: (agent: TuiAgent | null) => void
+  claudeAccounts?: ClaudeManagedAccountSummary[]
+  selectedClaudeAccountId?: string | null
+  onClaudeAccountChange?: (accountId: string | null) => void
   eligibleRepos: RepoOption[]
   repoId: string
   projectOptions?: NewWorkspaceProjectOption[]
@@ -297,6 +308,9 @@ export default function NewWorkspaceComposerCard({
   nameInputRef,
   quickAgent,
   onQuickAgentChange,
+  claudeAccounts,
+  selectedClaudeAccountId,
+  onClaudeAccountChange,
   eligibleRepos,
   repoId,
   projectOptions = EMPTY_PROJECT_OPTIONS,
@@ -907,6 +921,36 @@ export default function NewWorkspaceComposerCard({
             onTriggerEnter={createDisabled ? undefined : onCreate}
           />
         </div>
+
+        {quickAgent === 'claude' && claudeAccounts && onClaudeAccountChange ? (
+          <div className="min-w-0 space-y-1">
+            <label className="text-xs font-medium text-muted-foreground">Claude account</label>
+            <Select
+              value={selectedClaudeAccountId ?? 'system-default'}
+              onValueChange={(value) =>
+                onClaudeAccountChange(value === 'system-default' ? null : value)
+              }
+            >
+              <SelectTrigger className="h-9 w-full min-w-0 border-input text-sm focus:border-ring focus:ring-[3px] focus:ring-ring/50">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="system-default">System default</SelectItem>
+                {claudeAccounts
+                  .filter(
+                    (account) =>
+                      account.authMethod === 'setup-token' &&
+                      (account.managedAuthRuntime ?? 'host') === 'host'
+                  )
+                  .map((account) => (
+                    <SelectItem key={account.id} value={account.id}>
+                      {account.label?.trim() || account.email || account.id}
+                    </SelectItem>
+                  ))}
+              </SelectContent>
+            </Select>
+          </div>
+        ) : null}
 
         {/* Why: keep the Advanced disclosure header grouped with the content below while preserving spacing from the Agent field above. */}
         <div className="!mb-2">
