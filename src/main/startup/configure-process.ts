@@ -96,7 +96,9 @@ export function patchPackagedProcessPath(): void {
   }
 
   const home = process.env.HOME ?? ''
-  const extraPaths: string[] = []
+  // Node-script CLIs must resolve both their shim and sibling Node from the
+  // version manager before stale system installs such as /usr/local/bin.
+  const extraPaths = getVersionManagerBinPaths()
 
   if (process.platform !== 'win32') {
     extraPaths.push('/opt/homebrew/bin', '/opt/homebrew/sbin', '/usr/local/bin', '/usr/local/sbin')
@@ -119,9 +121,6 @@ export function patchPackagedProcessPath(): void {
       )
     }
   }
-
-  // Why: version-manager CLIs use env-node shebangs, so node must be on PATH or spawns fail (also seeds Windows user-local dirs).
-  extraPaths.push(...getVersionManagerBinPaths())
 
   const pathKey = process.platform === 'win32' && process.env.Path !== undefined ? 'Path' : 'PATH'
   const currentPath = process.env[pathKey] ?? ''

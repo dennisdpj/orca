@@ -3,6 +3,14 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+const { getVersionManagerBinPathsMock } = vi.hoisted(() => ({
+  getVersionManagerBinPathsMock: vi.fn(() => ['/nvm/node/bin', `${process.env.HOME}/.local/bin`])
+}))
+
+vi.mock('../codex-cli/command', () => ({
+  getVersionManagerBinPaths: getVersionManagerBinPathsMock
+}))
+
 vi.mock('electron', () => {
   const paths = new Map<string, string>([['appData', '/tmp/app-data']])
   return {
@@ -75,6 +83,20 @@ describe('patchPackagedProcessPath', () => {
     expect(segments).toContain(join('/Users/tester', '.opencode/bin'))
     expect(segments).toContain(join('/Users/tester', '.vite-plus/bin'))
     expect(segments).toContain(join('/Users/tester', 'bin'))
+  })
+
+  it('puts version-manager Node before system Node for packaged GUI commands', async () => {
+    const { app } = await import('electron')
+    const { patchPackagedProcessPath } = await import('./configure-process')
+
+    setPlatform('darwin')
+    Object.defineProperty(app, 'isPackaged', { configurable: true, value: true })
+    process.env.PATH = '/usr/bin:/bin'
+
+    patchPackagedProcessPath()
+
+    const segments = (process.env.PATH ?? '').split(':')
+    expect(segments.indexOf('/nvm/node/bin')).toBeLessThan(segments.indexOf('/usr/local/bin'))
   })
 
   it('omits Linux-only snap/Linuxbrew dirs but keeps Nix on packaged darwin runs', async () => {
