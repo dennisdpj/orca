@@ -7,13 +7,16 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import type { ClaudeManagedAccount } from '../../shared/types'
+import type { ClaudeAccountService as ClaudeAccountServiceType } from './service'
 import {
   deleteActiveClaudeKeychainCredentialsStrict,
+  deleteManagedClaudeSetupToken,
   readActiveClaudeKeychainCredentials,
   readActiveClaudeKeychainCredentialsStrict,
   readManagedClaudeKeychainCredentials,
   writeActiveClaudeKeychainCredentials,
-  writeManagedClaudeKeychainCredentials
+  writeManagedClaudeKeychainCredentials,
+  writeManagedClaudeSetupToken
 } from './keychain'
 
 const CLAUDE_SERVICE_TEST_ROOT = join(tmpdir(), 'orca-claude-service-test')
@@ -35,11 +38,13 @@ vi.mock('../codex-cli/command', () => ({
 vi.mock('./keychain', () => ({
   deleteActiveClaudeKeychainCredentialsStrict: vi.fn(async () => {}),
   deleteManagedClaudeKeychainCredentials: vi.fn(async () => {}),
+  deleteManagedClaudeSetupToken: vi.fn(async () => {}),
   readActiveClaudeKeychainCredentials: vi.fn(),
   readActiveClaudeKeychainCredentialsStrict: vi.fn(),
   readManagedClaudeKeychainCredentials: vi.fn(),
   writeActiveClaudeKeychainCredentials: vi.fn(async () => {}),
-  writeManagedClaudeKeychainCredentials: vi.fn(async () => {})
+  writeManagedClaudeKeychainCredentials: vi.fn(async () => {}),
+  writeManagedClaudeSetupToken: vi.fn(async () => {})
 }))
 
 const originalPlatform = Object.getOwnPropertyDescriptor(process, 'platform')
@@ -89,6 +94,10 @@ describe('ClaudeAccountService credential capture', () => {
     vi.mocked(writeActiveClaudeKeychainCredentials).mockResolvedValue()
     vi.mocked(writeManagedClaudeKeychainCredentials).mockReset()
     vi.mocked(writeManagedClaudeKeychainCredentials).mockResolvedValue()
+    vi.mocked(deleteManagedClaudeSetupToken).mockReset()
+    vi.mocked(deleteManagedClaudeSetupToken).mockResolvedValue()
+    vi.mocked(writeManagedClaudeSetupToken).mockReset()
+    vi.mocked(writeManagedClaudeSetupToken).mockResolvedValue()
   })
 
   afterEach(() => {
@@ -2030,5 +2039,108 @@ describe('ClaudeAccountService.addAccountFromConfigDir', () => {
     )
     expect(deps.getSettings().claudeManagedAccounts).toHaveLength(0)
     expect(deps.runtimeAuth.forceMaterializeCurrentSelectionForRollback).toHaveBeenCalled()
+  })
+})
+
+describe('ClaudeAccountService setup-token accounts', () => {
+  beforeEach(() => {
+    setPlatform('darwin')
+    rmSync(CLAUDE_SERVICE_TEST_ROOT, { recursive: true, force: true })
+    vi.mocked(writeManagedClaudeSetupToken).mockReset()
+    vi.mocked(writeManagedClaudeSetupToken).mockResolvedValue()
+    vi.mocked(deleteManagedClaudeSetupToken).mockReset()
+    vi.mocked(deleteManagedClaudeSetupToken).mockResolvedValue()
+  })
+
+  afterEach(() => {
+    if (originalPlatform) {
+      Object.defineProperty(process, 'platform', originalPlatform)
+    }
+    rmSync(CLAUDE_SERVICE_TEST_ROOT, { recursive: true, force: true })
+  })
+
+  async function makeSetupTokenService(): Promise<{
+    service: ClaudeAccountServiceType
+    getSettings: () => {
+      claudeManagedAccounts: ClaudeManagedAccount[]
+      activeClaudeManagedAccountId: null
+    }
+  }> {
+    let settings = {
+      claudeManagedAccounts: [] as ClaudeManagedAccount[],
+      activeClaudeManagedAccountId: null
+    }
+    const store = {
+      getSettings: vi.fn(() => settings),
+      updateSettings: vi.fn((updates: Partial<typeof settings>) => {
+        settings = { ...settings, ...updates }
+        return settings
+      })
+    }
+    const rateLimits = {
+      evictInactiveClaudeCache: vi.fn(),
+      refreshForClaudeAccountChange: vi.fn(async () => ({ accounts: [], activeAccountId: null }))
+    }
+    const runtimeAuth = {
+      syncForCurrentSelection: vi.fn(async () => {}),
+      forceMaterializeCurrentSelectionForRollback: vi.fn(async () => {})
+    }
+    const { ClaudeAccountService } = await import('./service')
+    const service = new ClaudeAccountService(
+      store as never,
+      rateLimits as never,
+      runtimeAuth as never
+    )
+    return { service, getSettings: () => settings }
+  }
+
+  it('stores only setup-token account metadata in settings', async () => {
+    const { service, getSettings } = await makeSetupTokenService()
+
+    const result = await service.addSetupTokenAccount({
+      label: '  Personal  ',
+      token: '  setup-secret  '
+    })
+
+    const account = getSettings().claudeManagedAccounts[0]
+    expect(writeManagedClaudeSetupToken).toHaveBeenCalledWith(account?.id, 'setup-secret')
+    expect(account).toMatchObject({ label: 'Personal', email: '', authMethod: 'setup-token' })
+    expect(result.accounts[0]).toMatchObject({ label: 'Personal', authMethod: 'setup-token' })
+    expect(JSON.stringify(getSettings())).not.toContain('setup-secret')
+  })
+
+  it('rejects setup-token accounts outside macOS', async () => {
+    setPlatform('linux')
+    const { service } = await makeSetupTokenService()
+
+    await expect(
+      service.addSetupTokenAccount({ label: 'Personal', token: 'setup-secret' })
+    ).rejects.toThrow('Claude setup-token accounts are available on macOS only.')
+    expect(writeManagedClaudeSetupToken).not.toHaveBeenCalled()
+  })
+
+  it('deletes the Keychain token when removing a setup-token account', async () => {
+    const { service, getSettings } = await makeSetupTokenService()
+    await service.addSetupTokenAccount({ label: 'Personal', token: 'setup-secret' })
+    const accountId = getSettings().claudeManagedAccounts[0]?.id
+
+    await service.removeAccount(accountId ?? '')
+
+    expect(deleteManagedClaudeSetupToken).toHaveBeenCalledWith(accountId)
+  })
+
+  it('does not send setup-token accounts through browser reauthentication', async () => {
+    const { service, getSettings } = await makeSetupTokenService()
+    await service.addSetupTokenAccount({ label: 'Personal', token: 'setup-secret' })
+    const accountId = getSettings().claudeManagedAccounts[0]?.id ?? ''
+    ;(
+      service as unknown as { runClaudeLoginAndCapture: () => Promise<never> }
+    ).runClaudeLoginAndCapture = vi.fn(async () => {
+      throw new Error('browser login invoked')
+    })
+
+    await expect(service.reauthenticateAccount(accountId)).rejects.toThrow(
+      'Replace this setup token by removing and re-adding the account.'
+    )
   })
 })

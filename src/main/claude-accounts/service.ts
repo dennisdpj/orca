@@ -23,11 +23,13 @@ import {
 import {
   deleteActiveClaudeKeychainCredentialsStrict,
   deleteManagedClaudeKeychainCredentials,
+  deleteManagedClaudeSetupToken,
   readActiveClaudeKeychainCredentials,
   readActiveClaudeKeychainCredentialsStrict,
   readManagedClaudeKeychainCredentials,
   writeActiveClaudeKeychainCredentials,
-  writeManagedClaudeKeychainCredentials
+  writeManagedClaudeKeychainCredentials,
+  writeManagedClaudeSetupToken
 } from './keychain'
 import { beginClaudeAuthSwitch, endClaudeAuthSwitch } from './live-pty-gate'
 import { findDuplicateClaudeAccount } from './claude-duplicate-account'
@@ -80,6 +82,11 @@ export type ClaudeAccountImportOptions = ClaudeAccountAddTarget & {
   previousLegacyCredentialsSha256?: string | null
 }
 
+export type ClaudeSetupTokenInput = {
+  label: string
+  token: string
+}
+
 type ManagedClaudeAuthLocation = {
   managedAuthPath: string
   managedAuthRuntime: 'host' | 'wsl'
@@ -110,6 +117,10 @@ export class ClaudeAccountService {
 
   async addAccount(target?: ClaudeAccountAddTarget): Promise<ClaudeRateLimitAccountsState> {
     return this.serializeMutation(() => this.doAddAccount(target))
+  }
+
+  async addSetupTokenAccount(input: ClaudeSetupTokenInput): Promise<ClaudeRateLimitAccountsState> {
+    return this.serializeMutation(() => this.doAddSetupTokenAccount(input))
   }
 
   /**
@@ -170,6 +181,51 @@ export class ClaudeAccountService {
       )
     } catch (error) {
       await this.cleanupFailedAdd(accountId, managedAuth.managedAuthPath, previousSettings, error)
+      throw error
+    }
+  }
+
+  private async doAddSetupTokenAccount(
+    input: ClaudeSetupTokenInput
+  ): Promise<ClaudeRateLimitAccountsState> {
+    if (process.platform !== 'darwin') {
+      throw new Error('Claude setup-token accounts are available on macOS only.')
+    }
+    const label = input.label.trim()
+    const token = input.token.trim()
+    if (!label || !token) {
+      throw new Error('A label and setup token are required.')
+    }
+
+    const accountId = randomUUID()
+    const managedAuth = this.createManagedAuthDir(accountId, { runtime: 'host' })
+    const previousSettings = this.store.getSettings()
+    try {
+      await writeManagedClaudeSetupToken(accountId, token)
+      const now = Date.now()
+      const account: ClaudeManagedAccount = {
+        id: accountId,
+        email: '',
+        label,
+        managedAuthPath: managedAuth.managedAuthPath,
+        managedAuthRuntime: 'host',
+        wslDistro: null,
+        wslLinuxAuthPath: null,
+        authMethod: 'setup-token',
+        organizationUuid: null,
+        organizationName: null,
+        createdAt: now,
+        updatedAt: now,
+        lastAuthenticatedAt: now
+      }
+      this.store.updateSettings({
+        claudeManagedAccounts: [...previousSettings.claudeManagedAccounts, account]
+      })
+      return this.getSnapshot()
+    } catch (error) {
+      await deleteManagedClaudeSetupToken(accountId)
+      await this.safeRemoveManagedAuth(accountId, managedAuth.managedAuthPath)
+      this.restoreClaudeSettings(previousSettings)
       throw error
     }
   }
@@ -328,6 +384,9 @@ export class ClaudeAccountService {
 
   private async doReauthenticateAccount(accountId: string): Promise<ClaudeRateLimitAccountsState> {
     const account = this.requireAccount(accountId)
+    if (account.authMethod === 'setup-token') {
+      throw new Error('Replace this setup token by removing and re-adding the account.')
+    }
     const managedAuthPath = this.assertManagedAuthPath(account.managedAuthPath, accountId)
     const previousSettings = this.store.getSettings()
     const previousManagedAuth = await this.readManagedAuthSnapshot(accountId, managedAuthPath)
@@ -439,6 +498,9 @@ export class ClaudeAccountService {
         await this.syncRuntimeAuthWithLivePtyGate(getClaudeSelectionTargetForAccount(account))
       }
       await this.safeRemoveManagedAuth(accountId, account.managedAuthPath)
+      if (account.authMethod === 'setup-token') {
+        await deleteManagedClaudeSetupToken(accountId)
+      }
       this.rateLimits.evictInactiveClaudeCache(accountId)
       await this.rateLimits.refreshForClaudeAccountChange(
         getSelectedClaudeAccountIdForTarget(
@@ -514,6 +576,7 @@ export class ClaudeAccountService {
       managedAuthRuntime: account.managedAuthRuntime ?? 'host',
       wslDistro: account.wslDistro ?? null,
       authMethod: account.authMethod ?? 'unknown',
+      label: account.label,
       organizationUuid: account.organizationUuid ?? null,
       organizationName: account.organizationName ?? null,
       createdAt: account.createdAt,
