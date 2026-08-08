@@ -11,6 +11,7 @@ import {
 import { CLIPBOARD_TEXT_MEASURE_YIELD_CODE_UNITS } from '../../shared/clipboard-text'
 import { redactPtyIdForDiagnostics } from '../../shared/pty-delivery-diagnostics'
 import { FLOATING_TERMINAL_WORKTREE_ID, getDefaultWorkspaceSession } from '../../shared/constants'
+import { ORCA_CLAUDE_ACCOUNT_ID_ENV } from '../../shared/claude-account-launch'
 import type { TuiAgent } from '../../shared/types'
 import type { AgentSessionOwnerBinding } from '../../shared/agent-session-host-authority'
 import { AGENT_SESSION_CLAIM_DIGEST_VERSION } from '../../shared/agent-session-host-authority'
@@ -1919,6 +1920,30 @@ describe('registerPtyHandlers', () => {
       await handlers.get('pty:kill')!(null, { id: spawnResult.id })
 
       expect(hasLiveClaudePtys()).toBe(false)
+    })
+
+    it('pins an explicit Claude account without leaking its launch marker', async () => {
+      const prepareClaudeAuth = vi.fn(async () => ({
+        configDir: '/tmp/claude',
+        envPatch: { CLAUDE_CODE_OAUTH_TOKEN: 'selected-token' },
+        stripAuthEnv: true,
+        provenance: 'managed:account-2:setup-token'
+      }))
+      registerPtyHandlers(mainWindow as never, undefined, undefined, undefined, prepareClaudeAuth)
+
+      const spawnResult = (await handlers.get('pty:spawn')!(null, {
+        cols: 80,
+        rows: 24,
+        command: 'claude',
+        env: { [ORCA_CLAUDE_ACCOUNT_ID_ENV]: 'account-2' }
+      })) as { id: string }
+
+      expect(prepareClaudeAuth).toHaveBeenCalledWith({ runtime: 'host' }, 'account-2')
+      const spawnEnv = spawnMock.mock.calls.at(-1)?.[2].env as Record<string, string>
+      expect(spawnEnv.CLAUDE_CODE_OAUTH_TOKEN).toBe('selected-token')
+      expect(spawnEnv[ORCA_CLAUDE_ACCOUNT_ID_ENV]).toBeUndefined()
+
+      clearProviderPtyState(spawnResult.id)
     })
 
     it('clears Claude live-PTY tracking from shared provider teardown', () => {

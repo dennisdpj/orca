@@ -1418,7 +1418,8 @@ function openMainWindow(): BrowserWindow {
     store,
     runtime,
     prepareCodexRuntimeHomeForLaunch,
-    (target) => claudeRuntimeAuth!.prepareForClaudeLaunch(target),
+    (target, accountIdOverride) =>
+      claudeRuntimeAuth!.prepareForClaudeLaunch(target, accountIdOverride),
     {
       prepareCodexSessionResume: prepareCodexSessionResumeForLaunch,
       awaitLocalPtyStartup: () => localPtyStartupReady,
@@ -2920,7 +2921,8 @@ void app.whenReady().then(async () => {
       runtime,
       prepareCodexRuntimeHomeForLaunch,
       () => store!.getSettings(),
-      (target) => claudeRuntimeAuth!.prepareForClaudeLaunch(target),
+      (target, accountIdOverride) =>
+        claudeRuntimeAuth!.prepareForClaudeLaunch(target, accountIdOverride),
       store,
       prepareCodexSessionResumeForLaunch,
       {

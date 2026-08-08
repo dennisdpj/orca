@@ -98,6 +98,10 @@ import type { ClaudeRuntimeAuthPreparation } from '../claude-accounts/runtime-au
 import type { ClaudeAccountSelectionTarget } from '../claude-accounts/runtime-selection'
 import { CLAUDE_AUTH_ENV_VARS, hasClaudeAuthEnvConflict } from '../claude-accounts/environment'
 import {
+  ORCA_CLAUDE_ACCOUNT_ID_ENV,
+  readClaudeAccountLaunchSelection
+} from '../../shared/claude-account-launch'
+import {
   isClaudeAuthSwitchInProgress,
   markClaudePtyExited,
   markClaudePtySpawned
@@ -1243,8 +1247,28 @@ export type CodexHomePtySpawnedLifecycleArgs = {
 let ptyLifecycleSequence = 0
 
 type PrepareClaudeAuth = (
-  target?: ClaudeAccountSelectionTarget
+  target?: ClaudeAccountSelectionTarget,
+  accountIdOverride?: string | null
 ) => Promise<ClaudeRuntimeAuthPreparation>
+
+function getClaudeAuthEnvToDelete(
+  claudeAuth: ClaudeRuntimeAuthPreparation | null
+): string[] | undefined {
+  if (!claudeAuth?.stripAuthEnv) {
+    return undefined
+  }
+
+  return [
+    ...CLAUDE_AUTH_ENV_VARS.filter(
+      (key) =>
+        key !== 'CLAUDE_CODE_OAUTH_TOKEN' ||
+        claudeAuth.envPatch.CLAUDE_CODE_OAUTH_TOKEN === undefined
+    ),
+    ...(claudeAuth.envPatch.ANTHROPIC_CUSTOM_HEADERS === undefined
+      ? ['ANTHROPIC_CUSTOM_HEADERS']
+      : [])
+  ]
+}
 
 function getCodexSelectionTargetForPty(
   shellPath: string | undefined,
@@ -4463,8 +4487,13 @@ export function registerPtyHandlers(
       // Why: the drop still applies here, but this controller's result has no field for
       // notifyResumeUnavailable — runtime/relay panes start fresh without the notice.
       const launchCommand = codexResumeLaunch.command
+      const claudeAccountIdOverride = isClaudeLaunch
+        ? readClaudeAccountLaunchSelection(args.env)
+        : undefined
       const claudeAuth =
-        isClaudeLaunch && prepareClaudeAuth ? await prepareClaudeAuth(codexSelectionTarget) : null
+        isClaudeLaunch && prepareClaudeAuth
+          ? await prepareClaudeAuth(codexSelectionTarget, claudeAccountIdOverride)
+          : null
       if (isClaudeLaunch && isClaudeAuthSwitchInProgress()) {
         throw new Error('A Claude account switch is in progress. Try again after it finishes.')
       }
@@ -4505,6 +4534,11 @@ export function registerPtyHandlers(
       let env: Record<string, string> | undefined = claudeAuth
         ? { ...sshScopedEnv, ...claudeAuth.envPatch }
         : sshScopedEnv
+          ? { ...sshScopedEnv }
+          : undefined
+      if (env) {
+        delete env[ORCA_CLAUDE_ACCOUNT_ID_ENV]
+      }
       const requestedAgentTeamsPath = env?.ORCA_AGENT_TEAMS_TEAM_ID
         ? env[resolvePathEnvKey(env, process.platform)]
         : undefined
@@ -4609,9 +4643,7 @@ export function registerPtyHandlers(
         promoteAgentTeamsShimPath(env, requestedAgentTeamsPath)
       }
 
-      const authEnvToDelete = claudeAuth?.stripAuthEnv
-        ? [...CLAUDE_AUTH_ENV_VARS, 'ANTHROPIC_CUSTOM_HEADERS']
-        : undefined
+      const authEnvToDelete = getClaudeAuthEnvToDelete(claudeAuth)
       const spawnOptions: PtySpawnOptions = {
         cols: args.cols,
         rows: args.rows,
@@ -4639,6 +4671,7 @@ export function registerPtyHandlers(
       }
       spawnOptions.envToDelete = mergePtyEnvDeletions(
         authEnvToDelete,
+        [ORCA_CLAUDE_ACCOUNT_ID_ENV],
         args.envToDelete ?? [],
         isDaemonHostSpawn ? getInheritedAgentHookEnvKeysToDelete(env) : [],
         // Why: ungated, unlike the agent-hook keys — the local provider and the relay host also spread their own process.env into every spawn.
@@ -5854,9 +5887,12 @@ export function registerPtyHandlers(
           cwd,
           expectedWslDistro
         )
+        const claudeAccountIdOverride = isClaudeLaunch
+          ? readClaudeAccountLaunchSelection(args.env)
+          : undefined
         const claudeAuth =
           isClaudeLaunch && prepareClaudeAuth
-            ? await prepareClaudeAuth(initialSelectionTarget)
+            ? await prepareClaudeAuth(initialSelectionTarget, claudeAccountIdOverride)
             : null
         spawnTiming.mark('auth')
         if (isClaudeLaunch && isClaudeAuthSwitchInProgress()) {
@@ -5872,9 +5908,14 @@ export function registerPtyHandlers(
         const startupTerminalColorQueryReplyColors = getStartupTerminalColorQueryReplyColors(args)
         // Why: forward pane env to SSH only when the relay hook path is enabled, or a newer relay could emit statuses this build can't route.
         const sshSourceEnv = stripRemotePaneEnvWhenHooksDisabled(args.connectionId, args.env)
-        const baseEnvWithAuth = claudeAuth
+        const baseEnvWithAuth: Record<string, string> | undefined = claudeAuth
           ? { ...sshSourceEnv, ...claudeAuth.envPatch }
           : sshSourceEnv
+            ? { ...sshSourceEnv }
+            : undefined
+        if (baseEnvWithAuth) {
+          delete baseEnvWithAuth[ORCA_CLAUDE_ACCOUNT_ID_ENV]
+        }
         const spawnPaneKey = baseEnvWithAuth?.ORCA_PANE_KEY
         const parsedSpawnPaneKey = parseValidPaneKey(spawnPaneKey)
         const verifiedPaneKey =
@@ -6117,11 +6158,10 @@ export function registerPtyHandlers(
         const spawnEnv = preAllocatedHandle
           ? { ...env, ORCA_TERMINAL_HANDLE: preAllocatedHandle }
           : env
-        const envToDelete = claudeAuth?.stripAuthEnv
-          ? [...CLAUDE_AUTH_ENV_VARS, 'ANTHROPIC_CUSTOM_HEADERS']
-          : undefined
+        const envToDelete = getClaudeAuthEnvToDelete(claudeAuth)
         let combinedEnvToDelete = mergePtyEnvDeletions(
           envToDelete,
+          [ORCA_CLAUDE_ACCOUNT_ID_ENV],
           args.envToDelete ?? [],
           agentTeamsEnvToDelete ?? [],
           isDaemonHostSpawn ? getInheritedAgentHookEnvKeysToDelete(spawnEnv) : [],
