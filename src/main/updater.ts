@@ -2178,6 +2178,11 @@ export function setupAutoUpdater(
   if (is.dev) {
     return
   }
+  // Local fork builds are manually rebuilt from upstream; never replace their patched bundle
+  // with an official release behind the user's back.
+  if (app.getVersion().includes('.local.')) {
+    return
+  }
 
   const autoUpdater = getAutoUpdater()
   autoUpdater.autoDownload = false

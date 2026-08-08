@@ -299,6 +299,16 @@ describe('updater', () => {
     expect(powerMonitorOnMock).not.toHaveBeenCalled()
   })
 
+  it('does not replace a timestamped local build from the release feed', async () => {
+    appMock.getVersion.mockReturnValue('1.4.177-rc.0.local.1786176000000.ed4e39ea6')
+    const { setupAutoUpdater } = await import('./updater')
+
+    setupAutoUpdater({ webContents: { send: vi.fn() } } as never)
+
+    expect(autoUpdaterMock.setFeedURL).not.toHaveBeenCalled()
+    expect(powerMonitorOnMock).not.toHaveBeenCalled()
+  })
+
   it.each([
     ['hourly', 'v1.4.160-hourly.202607281400', 'Hourly builds are produced only for macOS.'],
     ['adhoc', 'v1.4.160-adhoc.20260728140533', 'Adhoc builds are produced only for macOS.']
