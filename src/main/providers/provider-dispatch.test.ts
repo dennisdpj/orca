@@ -149,7 +149,8 @@ describe('PTY provider dispatch', () => {
       [
         'CLAUDE_CODE_CHILD_SESSION',
         'CLAUDE_CODE_SESSION_ID',
-        'CLAUDE_CODE_BRIDGE_SESSION_ID'
+        'CLAUDE_CODE_BRIDGE_SESSION_ID',
+        'ORCA_CLAUDE_ACCOUNT_ID'
       ].sort()
     )
     expect(mockSshProvider.spawn).toHaveBeenCalledWith(
