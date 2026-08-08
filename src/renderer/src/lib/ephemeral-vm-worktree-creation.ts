@@ -36,6 +36,9 @@ export async function prepareRequestForCreate(
       projectId:
         resolvePortableEphemeralVmProjectId(sourceRepo) ?? request.ephemeralVmRecipe.projectId,
       workspaceName: request.name,
+      ...(request.ephemeralVmRecipe.claudeAccountId
+        ? { claudeAccountId: request.ephemeralVmRecipe.claudeAccountId }
+        : {}),
       provisionId: creationId,
       setupExistingFolder: store.setupProjectExistingFolder
     })

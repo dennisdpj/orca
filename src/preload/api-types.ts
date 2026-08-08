@@ -2667,6 +2667,7 @@ export type PreloadApi = {
       projectId?: string
       workspaceId?: string
       provisionId?: string
+      claudeAccountId?: string
     }) => Promise<
       | {
           ok: true

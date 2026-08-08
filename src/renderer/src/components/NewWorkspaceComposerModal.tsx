@@ -201,22 +201,26 @@ function QuickTabBody({
     settings?.activeClaudeManagedAccountIdsByRuntime?.host ??
     settings?.activeClaudeManagedAccountId ??
     null
+  const isEphemeralVmTarget = Boolean(cardProps.selectedEphemeralVmRecipeId)
   const defaultClaudeAccountId = claudeAccounts.some(
     (account) => account.id === activeClaudeAccountId
   )
     ? activeClaudeAccountId
-    : null
+    : isEphemeralVmTarget
+      ? (claudeAccounts[0]?.id ?? null)
+      : null
   const [quickClaudeAccountOverride, setQuickClaudeAccountOverride] = useState<
     string | null | undefined
   >(undefined)
   const selectedClaudeAccountId =
     quickClaudeAccountOverride === undefined ? defaultClaudeAccountId : quickClaudeAccountOverride
+  const vmClaudeAccountMissing =
+    isEphemeralVmTarget && quickAgent === 'claude' && selectedClaudeAccountId === null
   const canSelectClaudeAccount =
     getRendererAppPlatform() === 'darwin' &&
     !isFolderWorkspaceTarget &&
     !settings?.activeRuntimeEnvironmentId?.trim() &&
-    cardProps.selectedRepoConnectionId === null &&
-    !cardProps.selectedEphemeralVmRecipeId
+    cardProps.selectedRepoConnectionId === null
 
   const handleQuickAgentChange = useCallback((agent: TuiAgent | null) => {
     setQuickAgentOverride(agent)
@@ -320,7 +324,7 @@ function QuickTabBody({
       if (!shouldAllowComposerEnterSubmitTarget(target, composerRef.current)) {
         return
       }
-      if (createDisabled) {
+      if (createDisabled || vmClaudeAccountMissing) {
         return
       }
       event.preventDefault()
@@ -328,7 +332,15 @@ function QuickTabBody({
     }
     window.addEventListener('keydown', onKeyDown, { capture: true })
     return () => window.removeEventListener('keydown', onKeyDown, { capture: true })
-  }, [active, composerRef, createDisabled, handleCreate, nestedDialogOpen, onDismiss])
+  }, [
+    active,
+    composerRef,
+    createDisabled,
+    handleCreate,
+    nestedDialogOpen,
+    onDismiss,
+    vmClaudeAccountMissing
+  ])
 
   return (
     <>
@@ -363,7 +375,9 @@ function QuickTabBody({
         claudeAccounts={canSelectClaudeAccount ? claudeAccounts : undefined}
         selectedClaudeAccountId={selectedClaudeAccountId}
         onClaudeAccountChange={canSelectClaudeAccount ? setQuickClaudeAccountOverride : undefined}
+        allowSystemDefaultClaudeAccount={!isEphemeralVmTarget}
         {...cardProps}
+        createDisabled={createDisabled || vmClaudeAccountMissing}
         primaryActionLabel={primaryActionLabel}
         onOpenAgentSettings={() => setAgentSettingsOpen(true)}
         onCreate={() => void handleCreate()}

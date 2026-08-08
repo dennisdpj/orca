@@ -14,6 +14,7 @@ export type PrepareEphemeralVmWorkspaceTargetArgs = {
   recipeId: string
   projectId: string
   workspaceName: string
+  claudeAccountId?: string
   provisionId?: string
   setupExistingFolder: (
     args: ProjectHostSetupExistingFolderArgs
@@ -43,6 +44,7 @@ export async function prepareEphemeralVmWorkspaceTarget(
     recipeId: args.recipeId,
     projectId: args.projectId,
     workspaceName: args.workspaceName,
+    ...(args.claudeAccountId ? { claudeAccountId: args.claudeAccountId } : {}),
     ...(args.provisionId ? { provisionId: args.provisionId } : {})
   })
   if (!provisioned.ok) {

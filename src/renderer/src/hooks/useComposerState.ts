@@ -4369,7 +4369,12 @@ export function useComposerState(options: UseComposerStateOptions): UseComposerS
           }
         }
 
-        if (startupPlan && agent === 'claude' && claudeAccountIdOverride !== undefined) {
+        if (
+          startupPlan &&
+          agent === 'claude' &&
+          claudeAccountIdOverride !== undefined &&
+          !(ephemeralVmsEnabled && selectedEphemeralVmRecipeId)
+        ) {
           startupPlan = pinClaudeAccountToStartupPlan(startupPlan, claudeAccountIdOverride)
         }
 
@@ -4434,7 +4439,10 @@ export function useComposerState(options: UseComposerStateOptions): UseComposerS
           ephemeralVmRecipe = {
             sourceRepoId: repoId,
             recipeId: activeEphemeralVmRecipeId,
-            projectId: selectedWorkspaceTarget.target.projectId
+            projectId: selectedWorkspaceTarget.target.projectId,
+            ...(agent === 'claude' && typeof claudeAccountIdOverride === 'string'
+              ? { claudeAccountId: claudeAccountIdOverride }
+              : {})
           }
         }
 

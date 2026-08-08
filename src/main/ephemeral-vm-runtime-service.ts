@@ -30,6 +30,7 @@ export type ProvisionEphemeralVmRuntimeArgs = {
   orcaVersion?: string
   now?: number
   signal?: AbortSignal
+  env?: NodeJS.ProcessEnv
   onStdout?: (chunk: string) => void
   onStderr?: (chunk: string) => void
 }
@@ -108,6 +109,7 @@ export async function provisionEphemeralVmRuntime(
       orcaVersion: args.orcaVersion
     },
     signal: args.signal,
+    env: args.env,
     onStdout: args.onStdout,
     onStderr: args.onStderr
   })

@@ -403,6 +403,32 @@ describe('NewWorkspaceComposerCard folder task source mode', () => {
     expect(current.container.textContent).toContain('Work')
   })
 
+  it('omits System default when a VM requires a setup-token account', () => {
+    current = renderCard({
+      quickAgent: 'claude',
+      claudeAccounts: [
+        {
+          id: 'claude-work',
+          email: 'work@example.com',
+          authMethod: 'setup-token',
+          label: 'Work',
+          createdAt: 1,
+          updatedAt: 1,
+          lastAuthenticatedAt: 1
+        }
+      ],
+      selectedClaudeAccountId: 'claude-work',
+      onClaudeAccountChange: () => {},
+      allowSystemDefaultClaudeAccount: false
+    })
+
+    const trigger = current.container.querySelector('[role="combobox"]') as HTMLButtonElement
+    act(() => trigger.click())
+
+    expect(document.body.textContent).toContain('Work')
+    expect(document.body.textContent).not.toContain('System default')
+  })
+
   it('emits the toggled value from the reuse checkbox in both directions', () => {
     const clickReuseCheckbox = (): void => {
       const reuseLabel = [...(current?.container.querySelectorAll('label') ?? [])].find((label) =>

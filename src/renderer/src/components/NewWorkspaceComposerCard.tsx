@@ -94,6 +94,7 @@ type NewWorkspaceComposerCardProps = {
   claudeAccounts?: ClaudeManagedAccountSummary[]
   selectedClaudeAccountId?: string | null
   onClaudeAccountChange?: (accountId: string | null) => void
+  allowSystemDefaultClaudeAccount?: boolean
   eligibleRepos: RepoOption[]
   repoId: string
   projectOptions?: NewWorkspaceProjectOption[]
@@ -311,6 +312,7 @@ export default function NewWorkspaceComposerCard({
   claudeAccounts,
   selectedClaudeAccountId,
   onClaudeAccountChange,
+  allowSystemDefaultClaudeAccount = true,
   eligibleRepos,
   repoId,
   projectOptions = EMPTY_PROJECT_OPTIONS,
@@ -924,7 +926,12 @@ export default function NewWorkspaceComposerCard({
 
         {quickAgent === 'claude' && claudeAccounts && onClaudeAccountChange ? (
           <div className="min-w-0 space-y-1">
-            <label className="text-xs font-medium text-muted-foreground">Claude account</label>
+            <label className="text-xs font-medium text-muted-foreground">
+              {translate(
+                'auto.components.NewWorkspaceComposerCard.claudeAccount',
+                'Claude account'
+              )}
+            </label>
             <Select
               value={selectedClaudeAccountId ?? 'system-default'}
               onValueChange={(value) =>
@@ -935,7 +942,14 @@ export default function NewWorkspaceComposerCard({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="system-default">System default</SelectItem>
+                {allowSystemDefaultClaudeAccount ? (
+                  <SelectItem value="system-default">
+                    {translate(
+                      'auto.components.NewWorkspaceComposerCard.systemDefault',
+                      'System default'
+                    )}
+                  </SelectItem>
+                ) : null}
                 {claudeAccounts
                   .filter(
                     (account) =>

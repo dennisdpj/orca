@@ -34,6 +34,7 @@ import {
 import { registerEphemeralVmRuntimeHandlers } from './ephemeral-vm-runtime-handlers'
 import type { PluginService } from '../plugins/plugin-service'
 import { getApprovedPluginVmRecipes } from '../plugins/plugin-approved-vm-recipes'
+import { readManagedClaudeSetupToken } from '../claude-accounts/keychain'
 
 const activeProvisionControllers = new Map<string, AbortController>()
 
@@ -111,6 +112,7 @@ export function registerEphemeralVmHandlers(store: Store, pluginService?: Plugin
         projectId?: string
         workspaceId?: string
         provisionId?: string
+        claudeAccountId?: string
       }
     ): Promise<EphemeralVmProvisionIpcResult> => {
       const repo = getRecipeRepo(store, args.repoId)
@@ -124,6 +126,17 @@ export function registerEphemeralVmHandlers(store: Store, pluginService?: Plugin
       )
       if (!recipe) {
         return { ok: false, error: `Recipe not found: ${args.recipeId}`, stdout: '', stderr: '' }
+      }
+      let recipeEnv: NodeJS.ProcessEnv | undefined
+      try {
+        recipeEnv = await getClaudeRecipeEnv(store, args.claudeAccountId)
+      } catch (error) {
+        return {
+          ok: false,
+          error: error instanceof Error ? error.message : String(error),
+          stdout: '',
+          stderr: ''
+        }
       }
       const controller = args.provisionId ? new AbortController() : null
       if (args.provisionId && controller) {
@@ -152,6 +165,7 @@ export function registerEphemeralVmHandlers(store: Store, pluginService?: Plugin
           projectId: args.projectId,
           workspaceId: args.workspaceId,
           workspaceName: args.workspaceName,
+          env: recipeEnv,
           ...(controller ? { signal: controller.signal } : {}),
           onStdout: (chunk) => sendProvisionEvent('stdout', chunk),
           onStderr: (chunk) => sendProvisionEvent('stderr', chunk)
@@ -255,6 +269,31 @@ export function registerEphemeralVmHandlers(store: Store, pluginService?: Plugin
       return { cancelled: true }
     }
   )
+}
+
+async function getClaudeRecipeEnv(
+  store: Store,
+  accountId: string | undefined
+): Promise<NodeJS.ProcessEnv | undefined> {
+  if (!accountId) {
+    return undefined
+  }
+  if (process.platform !== 'darwin') {
+    throw new Error('Claude setup-token VM launches are available on macOS only.')
+  }
+  const account = store
+    .getSettings()
+    .claudeManagedAccounts.find((candidate) => candidate.id === accountId)
+  if (!account || account.authMethod !== 'setup-token' || account.managedAuthRuntime === 'wsl') {
+    throw new Error('That Claude setup-token account is unavailable.')
+  }
+  const token = await readManagedClaudeSetupToken(accountId)
+  if (!token) {
+    throw new Error(
+      `Setup token for "${account.label || accountId}" is missing from macOS Keychain.`
+    )
+  }
+  return { CLAUDE_CODE_OAUTH_TOKEN: token }
 }
 
 function buildEphemeralEnvironmentName(repoName: string, runtimeId: string): string {

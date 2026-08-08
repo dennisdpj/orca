@@ -71,6 +71,7 @@ describe('prepareEphemeralVmWorkspaceTarget', () => {
       recipeId: 'cloud-sandbox',
       projectId: 'project-1',
       workspaceName: 'Fix Login Race',
+      claudeAccountId: 'claude-personal',
       setupExistingFolder
     })
 
@@ -78,7 +79,8 @@ describe('prepareEphemeralVmWorkspaceTarget', () => {
       repoId: 'repo-1',
       recipeId: 'cloud-sandbox',
       projectId: 'project-1',
-      workspaceName: 'Fix Login Race'
+      workspaceName: 'Fix Login Race',
+      claudeAccountId: 'claude-personal'
     })
     expect(setupExistingFolder).toHaveBeenCalledWith({
       projectId: 'project-1',

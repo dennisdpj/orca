@@ -957,7 +957,10 @@ export function AccountsPane({
                       )
                     }
                   >
-                    Browser login
+                    {translate(
+                      'auto.components.settings.AccountsPane.claudeBrowserLogin',
+                      'Browser login'
+                    )}
                   </DropdownMenuItem>
                   <DropdownMenuItem
                     disabled={
@@ -966,11 +969,22 @@ export function AccountsPane({
                     onSelect={() => setSetupTokenDialogOpen(true)}
                   >
                     <div>
-                      <div>Setup token</div>
+                      <div>
+                        {translate(
+                          'auto.components.settings.AccountsPane.claudeSetupToken',
+                          'Setup token'
+                        )}
+                      </div>
                       <div className="text-[11px] font-normal text-muted-foreground">
                         {accountRuntime.runtime === 'host' && getRendererAppPlatform() === 'darwin'
-                          ? 'Long-lived token stored in macOS Keychain'
-                          : 'Available for local macOS accounts'}
+                          ? translate(
+                              'auto.components.settings.AccountsPane.claudeSetupTokenMac',
+                              'Long-lived token stored in macOS Keychain'
+                            )
+                          : translate(
+                              'auto.components.settings.AccountsPane.claudeSetupTokenUnavailable',
+                              'Available for local macOS accounts'
+                            )}
                       </div>
                     </div>
                   </DropdownMenuItem>
@@ -2026,11 +2040,13 @@ export function AccountsPane({
 
   return (
     <div className="space-y-8">
-      <ClaudeSetupTokenDialog
-        open={setupTokenDialogOpen}
-        onOpenChange={setSetupTokenDialogOpen}
-        onSubmit={addClaudeSetupToken}
-      />
+      {setupTokenDialogOpen ? (
+        <ClaudeSetupTokenDialog
+          open
+          onOpenChange={setSetupTokenDialogOpen}
+          onSubmit={addClaudeSetupToken}
+        />
+      ) : null}
       <Dialog
         open={removeCodexTarget !== null}
         onOpenChange={(open) => !open && setRemoveCodexTarget(null)}

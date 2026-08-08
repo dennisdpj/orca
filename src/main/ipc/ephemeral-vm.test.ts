@@ -14,7 +14,8 @@ const {
   connectRuntimeOwnedSshTargetMock,
   disconnectRuntimeOwnedSshTargetMock,
   removeRuntimeOwnedSshTargetMock,
-  invalidateRuntimeEnvironmentTransportMock
+  invalidateRuntimeEnvironmentTransportMock,
+  readManagedClaudeSetupTokenMock
 } = vi.hoisted(() => ({
   handleMock: vi.fn(),
   removeHandlerMock: vi.fn(),
@@ -22,7 +23,8 @@ const {
   connectRuntimeOwnedSshTargetMock: vi.fn(),
   disconnectRuntimeOwnedSshTargetMock: vi.fn(),
   removeRuntimeOwnedSshTargetMock: vi.fn(),
-  invalidateRuntimeEnvironmentTransportMock: vi.fn()
+  invalidateRuntimeEnvironmentTransportMock: vi.fn(),
+  readManagedClaudeSetupTokenMock: vi.fn()
 }))
 
 vi.mock('electron', () => ({
@@ -43,6 +45,10 @@ vi.mock('../ephemeral-vm-runtime-ssh', () => ({
 
 vi.mock('./runtime-environments', () => ({
   invalidateRuntimeEnvironmentTransport: invalidateRuntimeEnvironmentTransportMock
+}))
+
+vi.mock('../claude-accounts/keychain', () => ({
+  readManagedClaudeSetupToken: readManagedClaudeSetupTokenMock
 }))
 
 import { registerEphemeralVmHandlers } from './ephemeral-vm'
@@ -70,7 +76,7 @@ function makePairingCode(): string {
   })
 }
 
-function makeStore(repoPath: string) {
+function makeStore(repoPath: string, settingsOverrides: Record<string, unknown> = {}) {
   const repo = {
     id: 'repo-1',
     path: repoPath,
@@ -82,7 +88,7 @@ function makeStore(repoPath: string) {
   return {
     getRepo: vi.fn((repoId: string) => (repoId === 'repo-1' ? repo : null)),
     getRepos: vi.fn(() => [repo]),
-    getSettings: vi.fn(() => ({ activeRuntimeEnvironmentId })),
+    getSettings: vi.fn(() => ({ activeRuntimeEnvironmentId, ...settingsOverrides })),
     updateSettings: vi.fn((updates: { activeRuntimeEnvironmentId: string | null }) => {
       activeRuntimeEnvironmentId = updates.activeRuntimeEnvironmentId
     })
@@ -115,6 +121,7 @@ describe('registerEphemeralVmHandlers', () => {
     disconnectRuntimeOwnedSshTargetMock.mockReset()
     removeRuntimeOwnedSshTargetMock.mockReset()
     invalidateRuntimeEnvironmentTransportMock.mockReset()
+    readManagedClaudeSetupTokenMock.mockReset()
     connectRuntimeOwnedSshTargetMock.mockResolvedValue({
       targetId: 'runtime-ssh-orca-instance-1',
       target: {
@@ -413,6 +420,59 @@ describe('registerEphemeralVmHandlers', () => {
     expect(listEnvironments(userDataPath)).toEqual([])
     expect(store.getSettings().activeRuntimeEnvironmentId).toBe(result.environment!.id)
     expect(store.updateSettings).toHaveBeenCalledTimes(1)
+  })
+
+  it('injects the selected Claude setup token into the recipe process without exposing it', async () => {
+    Object.defineProperty(process, 'platform', { configurable: true, value: 'darwin' })
+    const userDataPath = makeDir('orca-ephemeral-vm-ipc-user-data-')
+    const repoPath = makeDir('orca-ephemeral-vm-ipc-repo-')
+    getPathMock.mockReturnValue(userDataPath)
+    readManagedClaudeSetupTokenMock.mockResolvedValue('setup-token-secret')
+    const startPath = join(repoPath, 'start.js')
+    writeFileSync(
+      startPath,
+      [
+        "if (process.env.CLAUDE_CODE_OAUTH_TOKEN !== 'setup-token-secret') process.exit(9)",
+        `console.log(${JSON.stringify(
+          JSON.stringify({
+            schemaVersion: 1,
+            pairingCode: makePairingCode(),
+            projectRoot: '/workspace/repo'
+          })
+        )})`
+      ].join('\n')
+    )
+    writeFileSync(
+      join(repoPath, 'orca.yaml'),
+      [
+        'environmentRecipes:',
+        '  - id: cloud-sandbox',
+        '    name: Cloud Sandbox',
+        `    create: ${JSON.stringify(nodeCommand(startPath))}`,
+        '    destroy: none'
+      ].join('\n')
+    )
+    const store = makeStore(repoPath, {
+      claudeManagedAccounts: [
+        {
+          id: 'claude-personal',
+          authMethod: 'setup-token',
+          managedAuthRuntime: 'host',
+          label: 'Personal'
+        }
+      ]
+    })
+    registerEphemeralVmHandlers(store as never)
+
+    const result = await handlers.get('ephemeralVm:provision')?.(null, {
+      repoId: 'repo-1',
+      recipeId: 'cloud-sandbox',
+      claudeAccountId: 'claude-personal'
+    } as never)
+
+    expect(result).toMatchObject({ ok: true })
+    expect(JSON.stringify(result)).not.toContain('setup-token-secret')
+    expect(readManagedClaudeSetupTokenMock).toHaveBeenCalledWith('claude-personal')
   })
 
   it('provisions an ssh recipe without creating a runtime environment', async () => {
