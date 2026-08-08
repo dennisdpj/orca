@@ -24,6 +24,7 @@ import {
   readActiveClaudeKeychainCredentials,
   readActiveClaudeKeychainCredentialsStrict,
   readManagedClaudeKeychainCredentials,
+  readManagedClaudeSetupToken,
   writeActiveClaudeKeychainCredentials,
   writeActiveClaudeKeychainCredentialsForRuntime,
   writeManagedClaudeKeychainCredentials
@@ -252,6 +253,18 @@ export class ClaudeRuntimeAuthService {
           : this.restoreSystemDefaultSnapshot(this.lastWrittenCredentialsJson, undefined))
         this.lastSyncedAccountId = null
       }
+      return
+    }
+
+    if (activeAccount.authMethod === 'setup-token') {
+      if (this.hasMaterializedRuntimeAuth) {
+        await this.restoreSystemDefaultSnapshot(
+          previousManagedCredentialsJson,
+          previousManagedOauthAccount
+        )
+      }
+      this.lastSyncedAccountId = null
+      this.clearLastWrittenRuntimeState()
       return
     }
 
@@ -601,7 +614,9 @@ export class ClaudeRuntimeAuthService {
     return candidates
   }
 
-  private getPreparation(target?: ClaudeAccountSelectionTarget): ClaudeRuntimeAuthPreparation {
+  private async getPreparation(
+    target?: ClaudeAccountSelectionTarget
+  ): Promise<ClaudeRuntimeAuthPreparation> {
     const settings = this.store.getSettings()
     const paths = this.pathResolver.getRuntimePaths()
     const normalizedTarget = this.resolveWslDefaultTarget(
@@ -609,6 +624,24 @@ export class ClaudeRuntimeAuthService {
     )
     const activeAccountId = getSelectedClaudeAccountIdForTarget(settings, normalizedTarget)
     const activeAccount = this.getActiveAccount(settings.claudeManagedAccounts, activeAccountId)
+    if (activeAccount?.authMethod === 'setup-token') {
+      const token = await readManagedClaudeSetupToken(activeAccount.id)
+      if (!token) {
+        throw new Error(
+          `Setup token for "${activeAccount.label || activeAccount.id}" is missing from macOS Keychain.`
+        )
+      }
+      return {
+        configDir: paths.configDir,
+        runtime: 'host',
+        wslDistro: null,
+        wslLinuxConfigDir: null,
+        envPatch: { ...paths.envPatch, CLAUDE_CODE_OAUTH_TOKEN: token },
+        stripAuthEnv: true,
+        managedRefreshDeferredByLivePty: false,
+        provenance: `managed:${activeAccount.id}:setup-token`
+      }
+    }
     if (
       normalizeClaudeAccountSelectionTarget(normalizedTarget).runtime === 'wsl' &&
       activeAccount?.managedAuthRuntime === 'wsl' &&

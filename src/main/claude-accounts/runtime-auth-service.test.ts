@@ -32,7 +32,8 @@ const testState = {
   throwLegacyRuntimeKeychainWrite: false,
   throwScopedKeychainWrite: false,
   runtimeWriteConfigDir: null as string | null,
-  managedKeychainCredentials: new Map<string, string>()
+  managedKeychainCredentials: new Map<string, string>(),
+  setupTokens: new Map<string, string>()
 }
 
 function expectedRuntimeConfigDir(): string {
@@ -139,6 +140,9 @@ vi.mock('./keychain', () => ({
   readManagedClaudeKeychainCredentials: vi.fn(
     async (accountId: string) => testState.managedKeychainCredentials.get(accountId) ?? null
   ),
+  readManagedClaudeSetupToken: vi.fn(
+    async (accountId: string) => testState.setupTokens.get(accountId) ?? null
+  ),
   writeManagedClaudeKeychainCredentials: vi.fn(async (accountId: string, contents: string) => {
     testState.managedKeychainCredentials.set(accountId, contents)
   })
@@ -209,6 +213,20 @@ function createClaudeAccount(
   }
 }
 
+function createSetupTokenAccount(id: string, label: string, token?: string): ClaudeManagedAccount {
+  const managedAuthPath = join(testState.userDataDir, 'claude-accounts', id, 'auth')
+  mkdirSync(managedAuthPath, { recursive: true })
+  writeFileSync(join(managedAuthPath, '.orca-managed-claude-auth'), `${id}\n`, 'utf-8')
+  if (token) {
+    testState.setupTokens.set(id, token)
+  }
+  return createClaudeAccount(id, managedAuthPath, {
+    email: '',
+    label,
+    authMethod: 'setup-token'
+  })
+}
+
 function createClaudeCredentialsJson(
   email: string,
   accessToken: string,
@@ -273,6 +291,7 @@ describe('ClaudeRuntimeAuthService', () => {
     testState.throwScopedKeychainWrite = false
     testState.runtimeWriteConfigDir = null
     testState.managedKeychainCredentials.clear()
+    testState.setupTokens.clear()
     testState.userDataDir = mkdtempSync(join(tmpdir(), 'orca-claude-runtime-'))
     testState.fakeHomeDir = mkdtempSync(join(tmpdir(), 'orca-claude-home-'))
     mkdirSync(join(testState.fakeHomeDir, '.claude'), { recursive: true })
@@ -284,6 +303,72 @@ describe('ClaudeRuntimeAuthService', () => {
     }
     rmSync(testState.userDataDir, { recursive: true, force: true })
     rmSync(testState.fakeHomeDir, { recursive: true, force: true })
+  })
+
+  it('injects a selected setup token without materializing shared credentials', async () => {
+    const runtimeCredentialsPath = join(testState.fakeHomeDir, '.claude', '.credentials.json')
+    const systemCredentials = createClaudeCredentialsJson('system@example.com', 'system')
+    writeFileSync(runtimeCredentialsPath, systemCredentials, 'utf-8')
+    testState.scopedKeychainCredentials = systemCredentials
+    testState.legacyKeychainCredentials = systemCredentials
+    const account = createSetupTokenAccount('account-1', 'Personal', 'setup-secret')
+    const store = createStore(
+      createSettings({
+        claudeManagedAccounts: [account],
+        activeClaudeManagedAccountId: account.id
+      })
+    )
+
+    const { ClaudeRuntimeAuthService } = await import('./runtime-auth-service')
+    const service = new ClaudeRuntimeAuthService(store as never)
+    const preparation = await service.prepareForClaudeLaunch()
+
+    expect(preparation).toMatchObject({
+      stripAuthEnv: true,
+      provenance: 'managed:account-1:setup-token',
+      envPatch: { CLAUDE_CODE_OAUTH_TOKEN: 'setup-secret' }
+    })
+    expect(readFileSync(runtimeCredentialsPath, 'utf-8')).toBe(systemCredentials)
+    expect(testState.scopedKeychainCredentials).toBe(systemCredentials)
+    expect(testState.legacyKeychainCredentials).toBe(systemCredentials)
+  })
+
+  it('fails closed when the selected setup token is missing', async () => {
+    const account = createSetupTokenAccount('account-1', 'Personal')
+    const store = createStore(
+      createSettings({
+        claudeManagedAccounts: [account],
+        activeClaudeManagedAccountId: account.id
+      })
+    )
+
+    const { ClaudeRuntimeAuthService } = await import('./runtime-auth-service')
+    const service = new ClaudeRuntimeAuthService(store as never)
+
+    await expect(service.prepareForClaudeLaunch()).rejects.toThrow(
+      'Setup token for "Personal" is missing from macOS Keychain.'
+    )
+    expect(store.getSettings().activeClaudeManagedAccountId).toBe(account.id)
+  })
+
+  it('pins each preparation to the setup-token account selected at launch', async () => {
+    const personal = createSetupTokenAccount('account-1', 'Personal', 'personal-token')
+    const work = createSetupTokenAccount('account-2', 'Work', 'work-token')
+    const store = createStore(
+      createSettings({
+        claudeManagedAccounts: [personal, work],
+        activeClaudeManagedAccountId: personal.id
+      })
+    )
+
+    const { ClaudeRuntimeAuthService } = await import('./runtime-auth-service')
+    const service = new ClaudeRuntimeAuthService(store as never)
+    const personalPreparation = await service.prepareForClaudeLaunch()
+    store.updateSettings({ activeClaudeManagedAccountId: work.id })
+    const workPreparation = await service.prepareForClaudeLaunch()
+
+    expect(personalPreparation.envPatch.CLAUDE_CODE_OAUTH_TOKEN).toBe('personal-token')
+    expect(workPreparation.envPatch.CLAUDE_CODE_OAUTH_TOKEN).toBe('work-token')
   })
 
   it('rematerializes unchanged managed credentials when the runtime file is missing', async () => {
