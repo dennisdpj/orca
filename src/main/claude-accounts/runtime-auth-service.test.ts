@@ -371,6 +371,75 @@ describe('ClaudeRuntimeAuthService', () => {
     expect(workPreparation.envPatch.CLAUDE_CODE_OAUTH_TOKEN).toBe('work-token')
   })
 
+  it('prepares an explicit setup-token account without changing the global selection', async () => {
+    const personal = createSetupTokenAccount('account-1', 'Personal', 'personal-token')
+    const work = createSetupTokenAccount('account-2', 'Work', 'work-token')
+    const store = createStore(
+      createSettings({
+        claudeManagedAccounts: [personal, work],
+        activeClaudeManagedAccountId: personal.id
+      })
+    )
+
+    const { ClaudeRuntimeAuthService } = await import('./runtime-auth-service')
+    const service = new ClaudeRuntimeAuthService(store as never)
+    const preparation = await service.prepareForClaudeLaunch(undefined, work.id)
+
+    expect(preparation.envPatch.CLAUDE_CODE_OAUTH_TOKEN).toBe('work-token')
+    expect(preparation.provenance).toBe('managed:account-2:setup-token')
+    expect(store.getSettings().activeClaudeManagedAccountId).toBe(personal.id)
+  })
+
+  it('prepares explicit System default without using the globally selected setup token', async () => {
+    const personal = createSetupTokenAccount('account-1', 'Personal', 'personal-token')
+    const store = createStore(
+      createSettings({
+        claudeManagedAccounts: [personal],
+        activeClaudeManagedAccountId: personal.id
+      })
+    )
+
+    const { ClaudeRuntimeAuthService } = await import('./runtime-auth-service')
+    const service = new ClaudeRuntimeAuthService(store as never)
+    const preparation = await service.prepareForClaudeLaunch(undefined, null)
+
+    expect(preparation.envPatch.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined()
+    expect(preparation.provenance).toBe('system:explicit')
+    expect(store.getSettings().activeClaudeManagedAccountId).toBe(personal.id)
+  })
+
+  it('rejects invalid explicit account selections', async () => {
+    const browserAuthPath = createManagedClaudeAuth(
+      testState.userDataDir,
+      'browser-account',
+      createClaudeCredentialsJson('browser@example.com', 'browser-token')
+    )
+    const browserAccount = createClaudeAccount('browser-account', browserAuthPath)
+    const wslSetup = createSetupTokenAccount('wsl-account', 'WSL', 'wsl-token')
+    wslSetup.managedAuthRuntime = 'wsl'
+    wslSetup.wslDistro = 'Ubuntu'
+    const tokenless = createSetupTokenAccount('tokenless', 'Tokenless')
+    const store = createStore(
+      createSettings({ claudeManagedAccounts: [browserAccount, wslSetup, tokenless] })
+    )
+
+    const { ClaudeRuntimeAuthService } = await import('./runtime-auth-service')
+    const service = new ClaudeRuntimeAuthService(store as never)
+
+    await expect(service.prepareForClaudeLaunch(undefined, 'missing')).rejects.toThrow(
+      'no longer exists'
+    )
+    await expect(service.prepareForClaudeLaunch(undefined, browserAccount.id)).rejects.toThrow(
+      'setup-token accounts'
+    )
+    await expect(service.prepareForClaudeLaunch(undefined, wslSetup.id)).rejects.toThrow(
+      'local macOS'
+    )
+    await expect(service.prepareForClaudeLaunch(undefined, tokenless.id)).rejects.toThrow(
+      'missing from macOS Keychain'
+    )
+  })
+
   it('rematerializes unchanged managed credentials when the runtime file is missing', async () => {
     const runtimeCredentialsPath = join(testState.fakeHomeDir, '.claude', '.credentials.json')
     const managedCredentials = createClaudeCredentialsJson('user@example.com', 'managed')

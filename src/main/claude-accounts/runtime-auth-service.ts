@@ -112,9 +112,13 @@ export class ClaudeRuntimeAuthService {
   }
 
   async prepareForClaudeLaunch(
-    target?: ClaudeAccountSelectionTarget
+    target?: ClaudeAccountSelectionTarget,
+    accountIdOverride?: string | null
   ): Promise<ClaudeRuntimeAuthPreparation> {
     const effectiveTarget = target ?? this.getDefaultAccountSelectionTarget()
+    if (accountIdOverride !== undefined) {
+      return this.getExplicitPreparation(effectiveTarget, accountIdOverride)
+    }
     await this.syncForCurrentSelection(effectiveTarget)
     return this.getPreparation(effectiveTarget)
   }
@@ -701,6 +705,68 @@ export class ClaudeRuntimeAuthService {
         activeAccountId && activeAccount?.managedAuthRuntime !== 'wsl'
           ? `managed:${activeAccountId}`
           : 'system'
+    }
+  }
+
+  private async getExplicitPreparation(
+    target: ClaudeAccountSelectionTarget,
+    accountId: string | null
+  ): Promise<ClaudeRuntimeAuthPreparation> {
+    const normalizedTarget = normalizeClaudeAccountSelectionTarget(target)
+    if (normalizedTarget.runtime !== 'host') {
+      throw new Error('Per-agent Claude account selection is available on local macOS only.')
+    }
+    const settings = this.store.getSettings()
+    const paths = this.pathResolver.getRuntimePaths()
+    if (accountId === null) {
+      const globallySelectedId = getSelectedClaudeAccountIdForTarget(settings, normalizedTarget)
+      const globallySelected = this.getActiveAccount(
+        settings.claudeManagedAccounts,
+        globallySelectedId
+      )
+      if (globallySelected && globallySelected.authMethod !== 'setup-token') {
+        throw new Error(
+          'System default cannot be pinned while a browser-login Claude account is active.'
+        )
+      }
+      await this.syncForCurrentSelection(normalizedTarget)
+      return {
+        configDir: paths.configDir,
+        runtime: 'host',
+        wslDistro: null,
+        wslLinuxConfigDir: null,
+        envPatch: paths.envPatch,
+        stripAuthEnv: false,
+        managedRefreshDeferredByLivePty: false,
+        provenance: 'system:explicit'
+      }
+    }
+
+    const account = this.getActiveAccount(settings.claudeManagedAccounts, accountId)
+    if (!account) {
+      throw new Error('That Claude account no longer exists.')
+    }
+    if ((account.managedAuthRuntime ?? 'host') !== 'host') {
+      throw new Error('Per-agent Claude account selection is available on local macOS only.')
+    }
+    if (account.authMethod !== 'setup-token') {
+      throw new Error('Per-agent Claude selection supports setup-token accounts only.')
+    }
+    const token = await readManagedClaudeSetupToken(account.id)
+    if (!token) {
+      throw new Error(
+        `Setup token for "${account.label || account.id}" is missing from macOS Keychain.`
+      )
+    }
+    return {
+      configDir: paths.configDir,
+      runtime: 'host',
+      wslDistro: null,
+      wslLinuxConfigDir: null,
+      envPatch: { ...paths.envPatch, CLAUDE_CODE_OAUTH_TOKEN: token },
+      stripAuthEnv: true,
+      managedRefreshDeferredByLivePty: false,
+      provenance: `managed:${account.id}:setup-token`
     }
   }
 
