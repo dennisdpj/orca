@@ -112,6 +112,35 @@ describe('status bar runtime switch groups', () => {
     ])
   })
 
+  it('uses setup-token labels in the Claude account switcher', () => {
+    const state: ClaudeRateLimitAccountsState = {
+      accounts: [
+        {
+          id: 'claude-personal',
+          email: '',
+          label: 'Personal',
+          managedAuthRuntime: 'host',
+          wslDistro: null,
+          authMethod: 'setup-token',
+          organizationUuid: null,
+          organizationName: null,
+          createdAt: 1,
+          updatedAt: 1,
+          lastAuthenticatedAt: 1
+        }
+      ],
+      activeAccountId: 'claude-personal',
+      activeAccountIdsByRuntime: { host: 'claude-personal', wsl: {} }
+    }
+
+    expect(
+      buildClaudeStatusSwitchGroups(state, { runtime: 'host', wslDistro: null })[0]?.targets
+    ).toEqual([
+      expect.objectContaining({ id: null, label: 'System default' }),
+      expect.objectContaining({ id: 'claude-personal', label: 'Personal', active: true })
+    ])
+  })
+
   it('ignores stale terminal WSL distro for account runtime fallback groups', () => {
     expect(
       getStatusBarPreferredWslDistro(

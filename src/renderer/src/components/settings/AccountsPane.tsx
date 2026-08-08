@@ -16,6 +16,12 @@ import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'
 import { Label } from '../ui/label'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger
+} from '../ui/dropdown-menu'
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover'
 import { Separator } from '../ui/separator'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
@@ -52,6 +58,7 @@ import {
   getAccountsPaneSearchEntries
 } from './accounts-search'
 import { GrokAccountsSection } from './GrokAccountsSection'
+import { ClaudeSetupTokenDialog } from './ClaudeSetupTokenDialog'
 import { getRemoteAccountsPaneScope } from './provider-account-scope'
 import { ProviderHostScopeControl } from './ProviderHostScopeControl'
 import { SearchableSetting } from './SearchableSetting'
@@ -198,7 +205,8 @@ function getClaudeAccountLabel(
   if (accountId == null) {
     return 'System default'
   }
-  return state.accounts.find((account) => account.id === accountId)?.email ?? 'Claude account'
+  const account = state.accounts.find((candidate) => candidate.id === accountId)
+  return account?.label || account?.email || 'Claude account'
 }
 
 function getCodexAccountRuntimeLabel(
@@ -399,6 +407,7 @@ export function AccountsPane({
     id: string
     runtime: ProviderAccountRuntimeView
   } | null>(null)
+  const [setupTokenDialogOpen, setSetupTokenDialogOpen] = useState(false)
   const accountVisibilityOptions = {
     remoteOwner: isRemoteAccountScope,
     ownerPlatform: accountOwnerPlatform
@@ -831,6 +840,37 @@ export function AccountsPane({
     }
   }
 
+  const addClaudeSetupToken = async (input: { label: string; token: string }): Promise<void> => {
+    const previousActiveAccountId = getProviderAccountActiveIdForView(
+      claudeAccounts,
+      accountRuntime
+    )
+    setClaudeAction('adding')
+    try {
+      const next = await window.api.claudeAccounts.addSetupToken(input)
+      await syncClaudeAccounts(next)
+      recordFeatureInteraction('claude-account-switching')
+      toast.info(
+        translate('auto.components.settings.AccountsPane.f921d32606', 'Claude account updated.'),
+        {
+          description: translate(
+            'auto.components.settings.AccountsPane.b15ce90870',
+            '{{value0}} -> {{value1}}. Restart live Claude terminals before continuing old sessions.',
+            {
+              value0: getClaudeAccountLabel(claudeAccounts, previousActiveAccountId),
+              value1: getClaudeAccountLabel(
+                next,
+                getProviderAccountActiveIdForView(next, accountRuntime)
+              )
+            }
+          )
+        }
+      )
+    } finally {
+      setClaudeAction('idle')
+    }
+  }
+
   const visibleSections = [
     wslSupportedPlatform &&
     !isRemoteAccountScope &&
@@ -883,34 +923,59 @@ export function AccountsPane({
               </p>
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
-              <Button
-                variant="outline"
-                size="xs"
-                onClick={() =>
-                  void runClaudeAccountAction('adding', () =>
-                    window.api.claudeAccounts.add({
-                      runtime: accountRuntime.runtime,
-                      wslDistro: accountRuntime.wslDistro
-                    })
-                  )
-                }
-                disabled={
-                  // Why: interactive `claude login` needs a desktop browser and
-                  // would authenticate against this device, not the server.
-                  isRemoteAccountScope ||
-                  claudeAction !== 'idle' ||
-                  wslCapabilitiesLoading ||
-                  accountRuntimeUnavailable
-                }
-                className="gap-1.5"
-              >
-                {claudeAction === 'adding' ? (
-                  <Loader2 className="size-3 animate-spin" />
-                ) : (
-                  <Plus className="size-3" />
-                )}
-                {translate('auto.components.settings.AccountsPane.b0e948a4f9', 'Add Account')}
-              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="outline"
+                    size="xs"
+                    disabled={
+                      // Why: interactive `claude login` needs a desktop browser and
+                      // would authenticate against this device, not the server.
+                      isRemoteAccountScope ||
+                      claudeAction !== 'idle' ||
+                      wslCapabilitiesLoading ||
+                      accountRuntimeUnavailable
+                    }
+                    className="gap-1.5"
+                  >
+                    {claudeAction === 'adding' ? (
+                      <Loader2 className="size-3 animate-spin" />
+                    ) : (
+                      <Plus className="size-3" />
+                    )}
+                    {translate('auto.components.settings.AccountsPane.b0e948a4f9', 'Add Account')}
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem
+                    onSelect={() =>
+                      void runClaudeAccountAction('adding', () =>
+                        window.api.claudeAccounts.add({
+                          runtime: accountRuntime.runtime,
+                          wslDistro: accountRuntime.wslDistro
+                        })
+                      )
+                    }
+                  >
+                    Browser login
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    disabled={
+                      accountRuntime.runtime !== 'host' || getRendererAppPlatform() !== 'darwin'
+                    }
+                    onSelect={() => setSetupTokenDialogOpen(true)}
+                  >
+                    <div>
+                      <div>Setup token</div>
+                      <div className="text-[11px] font-normal text-muted-foreground">
+                        {accountRuntime.runtime === 'host' && getRendererAppPlatform() === 'darwin'
+                          ? 'Long-lived token stored in macOS Keychain'
+                          : 'Available for local macOS accounts'}
+                      </div>
+                    </div>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
               {claudeAction === 'adding' ? (
                 <Button
                   variant="ghost"
@@ -1024,7 +1089,9 @@ export function AccountsPane({
                         className="flex min-w-0 flex-1 flex-col gap-0.5 text-left disabled:cursor-default"
                       >
                         <div className="flex min-w-0 items-center gap-2">
-                          <span className="truncate text-sm font-medium">{account.email}</span>
+                          <span className="truncate text-sm font-medium">
+                            {account.label || account.email}
+                          </span>
                           <Badge
                             variant="outline"
                             className="h-4 shrink-0 rounded px-1.5 text-[10px] font-medium leading-none text-foreground/70"
@@ -1050,33 +1117,35 @@ export function AccountsPane({
                         </span>
                       </button>
                       <div className="flex shrink-0 items-center justify-end gap-1 max-md:w-full max-md:flex-wrap">
-                        <Button
-                          variant="ghost"
-                          size="xs"
-                          onClick={(event) => {
-                            event.stopPropagation()
-                            void runClaudeAccountAction(
-                              `reauth:${account.id}`,
-                              () =>
-                                window.api.claudeAccounts.reauthenticate({
-                                  accountId: account.id
-                                }),
-                              getProviderAccountRuntime(account)
-                            )
-                          }}
-                          disabled={isRemoteAccountScope || isBusy}
-                          className="h-6 px-2 text-muted-foreground hover:text-foreground"
-                        >
-                          {isReauthing ? (
-                            <Loader2 className="size-3 animate-spin" />
-                          ) : (
-                            <RefreshCw className="size-3" />
-                          )}
-                          {translate(
-                            'auto.components.settings.AccountsPane.8a0f870153',
-                            'Re-authenticate'
-                          )}
-                        </Button>
+                        {account.authMethod !== 'setup-token' ? (
+                          <Button
+                            variant="ghost"
+                            size="xs"
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              void runClaudeAccountAction(
+                                `reauth:${account.id}`,
+                                () =>
+                                  window.api.claudeAccounts.reauthenticate({
+                                    accountId: account.id
+                                  }),
+                                getProviderAccountRuntime(account)
+                              )
+                            }}
+                            disabled={isRemoteAccountScope || isBusy}
+                            className="h-6 px-2 text-muted-foreground hover:text-foreground"
+                          >
+                            {isReauthing ? (
+                              <Loader2 className="size-3 animate-spin" />
+                            ) : (
+                              <RefreshCw className="size-3" />
+                            )}
+                            {translate(
+                              'auto.components.settings.AccountsPane.8a0f870153',
+                              'Re-authenticate'
+                            )}
+                          </Button>
+                        ) : null}
                         <Button
                           variant="ghost"
                           size="xs"
@@ -1957,6 +2026,11 @@ export function AccountsPane({
 
   return (
     <div className="space-y-8">
+      <ClaudeSetupTokenDialog
+        open={setupTokenDialogOpen}
+        onOpenChange={setSetupTokenDialogOpen}
+        onSubmit={addClaudeSetupToken}
+      />
       <Dialog
         open={removeCodexTarget !== null}
         onOpenChange={(open) => !open && setRemoveCodexTarget(null)}
