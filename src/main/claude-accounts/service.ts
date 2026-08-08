@@ -192,7 +192,7 @@ export class ClaudeAccountService {
       throw new Error('Claude setup-token accounts are available on macOS only.')
     }
     const label = input.label.trim()
-    const token = input.token.trim()
+    const token = input.token.replace(/\s+/g, '')
     if (!label || !token) {
       throw new Error('A label and setup token are required.')
     }

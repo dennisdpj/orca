@@ -2099,7 +2099,7 @@ describe('ClaudeAccountService setup-token accounts', () => {
 
     const result = await service.addSetupTokenAccount({
       label: '  Personal  ',
-      token: '  setup-secret  '
+      token: '  setup-\n secret  '
     })
 
     const account = getSettings().claudeManagedAccounts[0]
