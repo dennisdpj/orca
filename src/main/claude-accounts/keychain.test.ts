@@ -3,10 +3,13 @@ import { execFile } from 'node:child_process'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   deleteActiveClaudeKeychainCredentials,
+  deleteManagedClaudeSetupToken,
   readActiveClaudeKeychainCredentials,
   readActiveClaudeKeychainCredentialsStrict,
+  readManagedClaudeSetupToken,
   writeActiveClaudeKeychainCredentials,
-  writeActiveClaudeKeychainCredentialsForRuntime
+  writeActiveClaudeKeychainCredentialsForRuntime,
+  writeManagedClaudeSetupToken
 } from './keychain'
 
 vi.mock('node:child_process', () => ({
@@ -231,6 +234,46 @@ describe('Claude Keychain credentials', () => {
         '-a',
         process.env.USER || process.env.USERNAME || 'user'
       ]
+    ])
+  })
+
+  it('stores setup tokens in a dedicated Orca Keychain service', async () => {
+    execFileMock.mockImplementation((_file, _args, _options, callback) => {
+      invokeExecFileCallback(callback, null, '', '')
+      return null as never
+    })
+
+    await writeManagedClaudeSetupToken('account-1', 'setup-secret')
+
+    expect(execFileMock.mock.calls[0][1]).toEqual([
+      'add-generic-password',
+      '-U',
+      '-s',
+      'Orca Claude Code Setup Tokens',
+      '-a',
+      'account-1',
+      '-w',
+      'setup-secret'
+    ])
+  })
+
+  it('reads and deletes setup tokens by account id', async () => {
+    execFileMock
+      .mockImplementationOnce((_file, _args, _options, callback) => {
+        invokeExecFileCallback(callback, null, 'setup-secret\n', '')
+        return null as never
+      })
+      .mockImplementationOnce((_file, _args, _options, callback) => {
+        invokeExecFileCallback(callback, null, '', '')
+        return null as never
+      })
+
+    await expect(readManagedClaudeSetupToken('account-1')).resolves.toBe('setup-secret')
+    await deleteManagedClaudeSetupToken('account-1')
+
+    expect(execFileMock.mock.calls.map((call) => call[1])).toEqual([
+      ['find-generic-password', '-s', 'Orca Claude Code Setup Tokens', '-a', 'account-1', '-w'],
+      ['delete-generic-password', '-s', 'Orca Claude Code Setup Tokens', '-a', 'account-1']
     ])
   })
 })

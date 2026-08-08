@@ -2556,7 +2556,8 @@ export type ClaudeManagedAccount = {
   managedAuthRuntime?: 'host' | 'wsl'
   wslDistro?: string | null
   wslLinuxAuthPath?: string | null
-  authMethod: 'subscription-oauth' | 'unknown'
+  authMethod: 'subscription-oauth' | 'setup-token' | 'unknown'
+  label?: string
   organizationUuid?: string | null
   organizationName?: string | null
   createdAt: number
@@ -2569,7 +2570,8 @@ export type ClaudeManagedAccountSummary = {
   email: string
   managedAuthRuntime?: 'host' | 'wsl'
   wslDistro?: string | null
-  authMethod: 'subscription-oauth' | 'unknown'
+  authMethod: 'subscription-oauth' | 'setup-token' | 'unknown'
+  label?: string
   organizationUuid?: string | null
   organizationName?: string | null
   createdAt: number

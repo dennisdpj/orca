@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 
 const ACTIVE_CLAUDE_SERVICE = 'Claude Code-credentials'
 const ORCA_CLAUDE_SERVICE = 'Orca Claude Code Managed Credentials'
+const ORCA_CLAUDE_SETUP_TOKEN_SERVICE = 'Orca Claude Code Setup Tokens'
 const KEYCHAIN_COMMAND_TIMEOUT_MS = 3_000
 
 type SecurityCommandResult = {
@@ -76,6 +77,21 @@ export async function writeManagedClaudeKeychainCredentials(
 
 export async function deleteManagedClaudeKeychainCredentials(accountId: string): Promise<void> {
   await deleteKeychainPassword(ORCA_CLAUDE_SERVICE, accountId)
+}
+
+export async function readManagedClaudeSetupToken(accountId: string): Promise<string | null> {
+  return readKeychainPassword(ORCA_CLAUDE_SETUP_TOKEN_SERVICE, accountId)
+}
+
+export async function writeManagedClaudeSetupToken(
+  accountId: string,
+  token: string
+): Promise<void> {
+  await writeKeychainPassword(ORCA_CLAUDE_SETUP_TOKEN_SERVICE, accountId, token)
+}
+
+export async function deleteManagedClaudeSetupToken(accountId: string): Promise<void> {
+  await deleteKeychainPassword(ORCA_CLAUDE_SETUP_TOKEN_SERVICE, accountId)
 }
 
 function getKeychainUser(): string {

@@ -7,6 +7,7 @@ export const CLAUDE_AUTH_ENV_VARS = [
 
 export type ClaudeEnvPatch = {
   CLAUDE_CONFIG_DIR?: string
+  CLAUDE_CODE_OAUTH_TOKEN?: string
   ANTHROPIC_CUSTOM_HEADERS?: string
 }
 
@@ -26,6 +27,9 @@ export function applyClaudeEnvPatch(
 
   if (patch.CLAUDE_CONFIG_DIR) {
     baseEnv.CLAUDE_CONFIG_DIR = patch.CLAUDE_CONFIG_DIR
+  }
+  if (patch.CLAUDE_CODE_OAUTH_TOKEN !== undefined) {
+    baseEnv.CLAUDE_CODE_OAUTH_TOKEN = patch.CLAUDE_CODE_OAUTH_TOKEN
   }
   if (patch.ANTHROPIC_CUSTOM_HEADERS !== undefined) {
     baseEnv.ANTHROPIC_CUSTOM_HEADERS = patch.ANTHROPIC_CUSTOM_HEADERS
